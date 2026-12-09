@@ -1,0 +1,43 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "maildesk"
+version = "1.0.0"
+description = "Send one e-mail to many people, each getting their own personal copy, from your own Gmail or Outlook account. Saved templates, contact lists, preview and send history."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+dependencies = [
+    "PySide6>=6.10",
+    "keyring>=25",
+    "openpyxl>=3.1.5",
+    "email-validator>=2.2",
+    "defusedxml>=0.7",  # openpyxl uses it to read untrusted Excel files safely
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pytest-qt>=4.4", "aiosmtpd>=1.4", "ruff>=0.6"]
+
+[project.gui-scripts]
+maildesk = "maildesk.app:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/maildesk"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+qt_api = "pyside6"
+
+[tool.ruff]
+line-length = 130
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B"]
+
+[tool.ruff.lint.per-file-ignores]
+"src/maildesk/ui/theme.py" = ["E501"]
+"src/maildesk/ui/arabic.py" = ["E501"]
