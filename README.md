@@ -1,5 +1,9 @@
 # MailDesk
 
+[![tests](https://github.com/SaiSkipper/maildesk/actions/workflows/tests.yml/badge.svg)](https://github.com/SaiSkipper/maildesk/actions/workflows/tests.yml)
+![Python](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)
+![License](https://img.shields.io/badge/license-MIT-blue)
+
 **Send one e-mail to many people, with each person getting their own personal copy, from your own Gmail or Outlook account.**
 
 Offices send the same message over and over: a monthly offer to customers, a notice to staff, a payment
