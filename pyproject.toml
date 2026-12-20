@@ -10,15 +10,15 @@ readme = "README.md"
 license = "MIT"
 requires-python = ">=3.10"
 dependencies = [
-    "PySide6>=6.10",
-    "keyring>=25",
+    "PySide6>=6.12.1",
+    "keyring>=25.7.0",
     "openpyxl>=3.1.5",
-    "email-validator>=2.2",
-    "defusedxml>=0.7",  # openpyxl uses it to read untrusted Excel files safely
+    "email-validator>=2.4.0",
+    "defusedxml>=0.7.1",  # openpyxl uses it to read untrusted Excel files safely
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "pytest-qt>=4.4", "aiosmtpd>=1.4", "ruff>=0.6"]
+dev = ["pytest>=9.2.0", "pytest-qt>=4.5.0", "aiosmtpd>=1.4.6", "ruff>=0.17.7"]
 
 [project.gui-scripts]
 maildesk = "maildesk.app:main"
