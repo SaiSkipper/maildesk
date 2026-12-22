@@ -115,7 +115,8 @@ class ContactsPage(QWidget):
         self.table.setHorizontalHeaderLabels(headers)
         self.table.setRowCount(len(lst.contacts))
         for r, person in enumerate(lst.contacts):
-            values = [person.email, person.name] + [person.fields.get(k, "") for k in extra]
+            known = person.values()
+            values = [person.email, person.name] + [known.get(k, "") for k in extra]
             for col, value in enumerate(values):
                 item = QTableWidgetItem(value)
                 item.setData(Qt.ItemDataRole.UserRole, person.email)
@@ -231,7 +232,8 @@ class ContactsPage(QWidget):
     def _remove(self) -> None:
         if not self.current:
             return
-        emails = {self.table.item(i.row(), 0).text().casefold() for i in self.table.selectionModel().selectedRows()}
+        emails = {self.table.item(i.row(), 0).text().casefold() for i in self.table.selectionModel().selectedRows()
+                  if not self.table.isRowHidden(i.row())}  # Ctrl+A also selects the rows the search hides
         if not emails:
             return
         if ask(self, t("Remove selected"), t("Remove {n} people from this list?").format(n=len(emails)), t("Remove")):

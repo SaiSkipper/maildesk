@@ -7,7 +7,10 @@ import io
 import re
 import uuid
 from dataclasses import asdict, dataclass, field
+from datetime import date, datetime
+from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 from email_validator import EmailNotValidError, validate_email
 
@@ -17,6 +20,9 @@ from .store import read_json, write_json
 MAX_IMPORT_BYTES = 5 * 1024 * 1024
 MAX_ROWS = 10_000
 MAX_LIST_NAME = 80
+HEADER_SEARCH = 20  # a title may stand above the row with the column names
+# What Excel shows when a formula fails; it must never reach a customer.
+EXCEL_ERRORS = {"#N/A", "#REF!", "#VALUE!", "#NAME?", "#DIV/0!", "#NUM!", "#NULL!", "#SPILL!", "#CALC!"}
 
 _EMAIL_HEADERS = {"email", "e-mail", "e_mail", "mail", "email_address", "البريد", "البريد_الالكتروني",
                   "البريد_الإلكتروني", "الايميل", "الإيميل", "ايميل", "إيميل"}
@@ -108,23 +114,44 @@ def read_table(filename: str, data: bytes) -> list[list[str]]:
     raise ContactImportError("Use an Excel (.xlsx) or CSV file.")
 
 
+def _address_rows(rows: list[list[str]]) -> int:
+    return sum(any(check_email(cell) for cell in row if "@" in cell) for row in rows[:200])
+
+
 def _read_csv(data: bytes) -> list[list[str]]:
-    for encoding in ("utf-8-sig", "cp1256", "latin-1"):
+    utf16 = data[:2] in (b"\xff\xfe", b"\xfe\xff")  # Excel's "Unicode Text"
+    text = ""
+    for encoding in ("utf-16",) if utf16 else ("utf-8-sig", "cp1256"):
         try:
             text = data.decode(encoding)
             break
         except UnicodeDecodeError:
             continue
+    # The right separator is the one that leaves whole addresses in the cells, then the one with more columns.
     try:
-        dialect = csv.Sniffer().sniff(text[:4096], delimiters=",;\t")
-    except csv.Error:
-        dialect = csv.excel
-    rows = []
-    for row in csv.reader(io.StringIO(text), dialect):
-        rows.append([cell.strip() for cell in row])
-        if len(rows) > MAX_ROWS + 1:
-            raise ContactImportError(f"The file has more than {MAX_ROWS:,} rows.")
+        found = [[[cell.strip() for cell in row] for row in csv.reader(io.StringIO(text, newline=""), delimiter=mark)]
+                 for mark in ",;\t"]
+    except csv.Error as exc:
+        raise ContactImportError("This CSV file could not be read.") from exc
+    rows = max(found, key=lambda rows: (_address_rows(rows), max((len(row) for row in rows[:200]), default=0)))
+    if len(rows) > MAX_ROWS + 1:
+        raise ContactImportError(f"The file has more than {MAX_ROWS:,} rows.")
     return rows
+
+
+def _cell_text(value: Any) -> str:
+    """An Excel value the way a person would write it in a letter."""
+    if value is None:
+        return ""
+    if isinstance(value, datetime):
+        return f"{value:%Y-%m-%d}" if (value.hour, value.minute) == (0, 0) else f"{value:%Y-%m-%d %H:%M}"
+    if isinstance(value, date):
+        return f"{value:%Y-%m-%d}"
+    if isinstance(value, float) and abs(value) < 1e15:  # 39.989999999999995 is 39.99, and 5.0 is 5
+        text = f"{Decimal(repr(value)).quantize(Decimal('1E-10')):f}".rstrip("0").rstrip(".")
+        return "0" if text in ("", "-0") else text
+    text = str(value).strip()
+    return "" if text in EXCEL_ERRORS else text
 
 
 def _read_xlsx(data: bytes) -> list[list[str]]:
@@ -135,35 +162,59 @@ def _read_xlsx(data: bytes) -> list[list[str]]:
     except Exception as exc:  # openpyxl raises many kinds for a bad file
         raise ContactImportError("This Excel file could not be opened.") from exc
     try:
-        sheet = book.active
-        rows = []
-        for row in sheet.iter_rows(values_only=True):
-            rows.append(["" if v is None else str(v).strip() for v in row])
-            if len(rows) > MAX_ROWS + 1:
-                raise ContactImportError(f"The file has more than {MAX_ROWS:,} rows.")
-        return rows
+        first: list[list[str]] | None = None
+        for sheet in book.worksheets:
+            sheet.reset_dimensions()  # some programs write a wrong size, which would hide rows
+            rows = []
+            for row in sheet.iter_rows(values_only=True):
+                rows.append([_cell_text(v) for v in row])
+                if len(rows) > MAX_ROWS + 1:
+                    raise ContactImportError(f"The file has more than {MAX_ROWS:,} rows.")
+            if any("@" in cell for row in rows for cell in row):
+                return rows  # the first sheet with addresses; a cover page may come before it
+            first = first or rows
+        return first or []
     finally:
         book.close()
 
 
+def _header_row(rows: list[list[str]]) -> int | None:
+    """Where the column names are, or None for a file that starts with people right away."""
+    for i, row in enumerate(rows[:HEADER_SEARCH]):
+        if any(field_key(cell) in _EMAIL_HEADERS for cell in row):
+            return i
+        if any(check_email(cell) for cell in row):
+            return i - 1 if i else None
+    return 0
+
+
+def _headers(row: list[str]) -> list[str]:
+    """A field name for each column. A name used twice gets a number, so no column is lost."""
+    names: list[str] = []
+    for i, cell in enumerate(row):
+        name = base = field_key(cell) or f"column_{i + 1}"
+        number = 2
+        while name in names:
+            name, number = f"{base[:36]}_{number}", number + 1
+        names.append(name)
+    return names
+
+
 def contacts_from_rows(rows: list[list[str]]) -> ImportResult:
     """Find the e-mail and name columns and turn every other column into a field."""
-    rows = [r for r in rows if any(cell for cell in r)]
-    if not rows:
+    filled = [(number, row) for number, row in enumerate(rows, start=1) if any(row)]
+    if not filled:
         raise ContactImportError("The file is empty.")
-    width = max(len(r) for r in rows)
-    rows = [r + [""] * (width - len(r)) for r in rows]
+    width = max(len(row) for _, row in filled)
+    filled = [(number, row + [""] * (width - len(row))) for number, row in filled]
 
-    first = rows[0]
-    has_header = not any(check_email(cell) for cell in first)
-    headers = [field_key(h) if h else f"column_{i + 1}" for i, h in enumerate(first)] if has_header else \
-        [f"column_{i + 1}" for i in range(width)]
-    body = rows[1:] if has_header else rows
-    start_row = 2 if has_header else 1
+    at = _header_row([row for _, row in filled])
+    headers = _headers(filled[at][1] if at is not None else [""] * width)
+    body = filled[at + 1:] if at is not None else filled
 
     email_col = next((i for i, h in enumerate(headers) if h in _EMAIL_HEADERS), None)
     if email_col is None:
-        counts = [sum(1 for r in body if "@" in r[i]) for i in range(width)]
+        counts = [sum(1 for _, r in body if "@" in r[i]) for i in range(width)]
         email_col = max(range(width), key=lambda i: counts[i])
         if counts[email_col] == 0:
             raise ContactImportError("No column with e-mail addresses was found.")
@@ -171,12 +222,12 @@ def contacts_from_rows(rows: list[list[str]]) -> ImportResult:
 
     result = ImportResult(columns=["name", "email"] + [h for i, h in enumerate(headers) if i not in (email_col, name_col)])
     seen: set[str] = set()
-    for offset, row in enumerate(body):
+    for number, row in body:
         raw = row[email_col]
         email = check_email(raw)
         if not email:
             if raw or any(row):
-                result.invalid.append((start_row + offset, raw))
+                result.invalid.append((number, raw))
             continue
         if email.casefold() in seen:
             result.duplicates += 1

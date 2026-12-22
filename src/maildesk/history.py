@@ -5,12 +5,16 @@ from __future__ import annotations
 import io
 import json
 import sqlite3
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
 
 from .contacts import Contact
-from .sender import FAILED, SENT, Result
+from .sender import FAILED, SENT, SKIPPED, Result
+
+# People get this until their copy is tried, so a send that is cut short can still be finished later.
+NOT_REACHED = "The send ended before this one."
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS sends (
@@ -36,6 +40,7 @@ CREATE TABLE IF NOT EXISTS deliveries (
 CREATE INDEX IF NOT EXISTS deliveries_send ON deliveries(send_id);
 CREATE INDEX IF NOT EXISTS deliveries_at ON deliveries(at);
 """
+_INSERT = "INSERT INTO deliveries (send_id, email, name, fields, status, error, at) VALUES (?, ?, ?, ?, ?, ?, ?)"
 
 
 @dataclass
@@ -71,22 +76,28 @@ class History:
         self.db.close()
 
     def start(self, *, subject: str, body_html: str, attachments: list[str], list_name: str,
-              template_name: str, total: int) -> int:
+              template_name: str, total: int, people: Sequence[Contact] = ()) -> int:
         with self.db:
             cur = self.db.execute(
                 "INSERT INTO sends (started, subject, body_html, attachments, list_name, template_name, total)"
                 " VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (_now(), subject, body_html, json.dumps(attachments, ensure_ascii=False), list_name, template_name, total),
             )
+            self.db.executemany(_INSERT, [(cur.lastrowid, c.email, c.name, json.dumps(c.fields, ensure_ascii=False),
+                                           SKIPPED, NOT_REACHED, _now()) for c in people])
         return int(cur.lastrowid)
 
     def record(self, send_id: int, result: Result) -> None:
         c = result.contact
         with self.db:
-            self.db.execute(
-                "INSERT INTO deliveries (send_id, email, name, fields, status, error, at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (send_id, c.email, c.name, json.dumps(c.fields, ensure_ascii=False), result.status, result.error, _now()),
+            done = self.db.execute(
+                "UPDATE deliveries SET status = ?, error = ?, at = ? WHERE id ="
+                " (SELECT id FROM deliveries WHERE send_id = ? AND email = ? AND error = ? ORDER BY id LIMIT 1)",
+                (result.status, result.error, _now(), send_id, c.email, NOT_REACHED),
             )
+            if not done.rowcount:
+                self.db.execute(_INSERT, (send_id, c.email, c.name, json.dumps(c.fields, ensure_ascii=False),
+                                          result.status, result.error, _now()))
 
     def sends(self) -> list[SendSummary]:
         rows = self.db.execute(

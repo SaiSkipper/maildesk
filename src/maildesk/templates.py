@@ -71,11 +71,11 @@ class TemplateStore:
     def duplicate(self, template_id: str) -> Template:
         original = self._items[template_id]
         names = {t.name.casefold() for t in self._items.values()}
-        number = 2
-        while f"{original.name} ({number})".casefold() in names:
+        number, base = 2, original.name[:MAX_NAME - 8]
+        while f"{base} ({number})".casefold() in names:
             number += 1
         copy = Template(
-            name=f"{original.name} ({number})"[:MAX_NAME],
+            name=f"{base} ({number})",
             subject=original.subject,
             body_html=original.body_html,
             attachments=list(original.attachments),

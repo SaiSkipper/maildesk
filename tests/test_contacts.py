@@ -1,4 +1,5 @@
 import io
+from datetime import datetime
 
 import pytest
 from openpyxl import Workbook
@@ -13,6 +14,7 @@ from maildesk.contacts import (
     contacts_from_text,
     read_table,
 )
+from maildesk.render import fill
 
 
 def test_check_email():
@@ -107,3 +109,43 @@ def test_store_round_trip_and_unique_names(tmp_path):
         again.save(ContactList("staff"))
     again.delete(saved.id)
     assert ContactStore(tmp_path / "contacts.json").all() == []
+
+
+def workbook(*sheets):
+    book = Workbook()
+    book.remove(book.active)
+    for i, rows in enumerate(sheets):
+        sheet = book.create_sheet(f"S{i}")
+        for row in rows:
+            sheet.append(row)
+    out = io.BytesIO()
+    book.save(out)
+    return out.getvalue()
+
+
+def test_excel_values_read_like_a_letter():
+    data = workbook([["E-mail", "Due", "Meeting", "Amount (JOD)", "Visits", "Code"],
+                     ["a@example.com", datetime(2026, 12, 5), datetime(2026, 12, 5, 14, 30), 39.989999999999995, 5.0, "#N/A"]])
+    person = contacts_from_rows(read_table("x.xlsx", data)).contacts[0]
+    assert person.fields == {"due": "2026-12-05", "meeting": "2026-12-05 14:30", "amount_jod": "39.99", "visits": "5"}
+    assert fill("{Amount JOD} {amount_jod}", person.values(), as_html=False) == "39.99 39.99"
+
+
+def test_people_on_the_second_sheet_and_a_title_above_the_names():
+    data = workbook([["Read me first"]], [["Customers 2026"], [], ["Name", "E-mail"], ["Ali", "ali@example.com"], [None, "bad"]])
+    result = contacts_from_rows(read_table("x.xlsx", data))
+    assert [(c.name, c.email) for c in result.contacts] == [("Ali", "ali@example.com")]
+    assert result.invalid == [(5, "bad")]  # the row number Excel shows
+
+
+def test_two_columns_with_one_name_are_both_kept():
+    result = contacts_from_rows([["Email", "Phone", "Phone"], ["a@example.com", "1", "2"]])
+    assert result.contacts[0].fields == {"phone": "1", "phone_2": "2"}
+
+
+def test_csv_separators_and_unicode_text():
+    text = "Name;Note;Email\nO'Neil;'a, b';a@example.com\nSara;c, d;b@example.com\n"
+    result = contacts_from_rows(read_table("x.csv", text.encode()))
+    assert result.contacts[0].fields == {"note": "'a, b'"} and result.contacts[1].fields == {"note": "c, d"}
+    result = contacts_from_rows(read_table("x.txt", "الاسم\tEmail\nسارة\ta@example.com\n".encode("utf-16")))
+    assert result.contacts[0].name == "سارة"

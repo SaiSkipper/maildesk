@@ -19,7 +19,7 @@ from ..library import Library
 from .dialogs import STATUS_TEXT, _error
 from .i18n import t
 from .theme import status_colour
-from .widgets import ask, button, card, info, label, page_header, plain_tip, row
+from .widgets import ask, button, card, info, label, page_header, plain_tip, row, warn
 
 
 def _table(headers: list[str]) -> QTableWidget:
@@ -123,8 +123,12 @@ class HistoryPage(QWidget):
         path, _ = QFileDialog.getSaveFileName(self, t("Export to Excel"), "maildesk-history.xlsx", "Excel (*.xlsx)")
         if not path:
             return
-        with open(path, "wb") as f:
-            f.write(self.lib.history.to_excel(send_id))
+        try:
+            with open(path, "wb") as f:
+                f.write(self.lib.history.to_excel(send_id))
+        except OSError:
+            warn(self, t("History"), t("The file could not be saved. If it is open in Excel, close it and try again."))
+            return
         info(self, t("History"), t("Saved to {path}").format(path=path))
 
     def _delete(self) -> None:

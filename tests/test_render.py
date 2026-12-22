@@ -1,4 +1,5 @@
-from maildesk.render import blank_fields, fields_in, fill, fill_subject, unknown_fields
+from maildesk.compose import broken_fields
+from maildesk.render import blank_fields, field_key, fields_in, fill, fill_subject, unknown_fields
 
 
 def test_fill_replaces_fields_ignoring_case_and_spaces():
@@ -41,3 +42,18 @@ def test_subject_cannot_carry_line_breaks():
     subject = fill_subject("Offer for {name}", {"name": "Ali\r\nBcc: victim@example.com"})
     assert "\n" not in subject and "\r" not in subject
     assert subject == "Offer for Ali Bcc: victim@example.com"
+
+
+def test_field_names_can_always_be_typed():
+    assert [field_key(k) for k in ("Amount (JOD)", "E-mail", " First  Name ", "الاسمُ الكامل", "100%")] == \
+        ["amount_jod", "e_mail", "first_name", "الاسم_الكامل", "100"]
+
+
+def test_fallback_with_an_ampersand_in_html():
+    assert fill("<p>{team|Tom &amp; Jerry}</p>", {}, as_html=True) == "<p>Tom &amp; Jerry</p>"
+
+
+def test_fields_that_would_be_sent_as_written():
+    html = "<style>p { color: red }</style><p>{na<b>me</b>} {first-name} {name} {city|a &amp; b}</p>"
+    assert broken_fields("Hi {last-name} {name}", html) == ["{name}", "{first-name}", "{last-name}"]
+    assert broken_fields("Hi {name}", "<p>{name} {city|a &amp; b} {}</p>") == []

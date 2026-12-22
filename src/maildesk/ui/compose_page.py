@@ -5,10 +5,10 @@ from __future__ import annotations
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QComboBox, QInputDialog, QLineEdit, QScrollArea, QVBoxLayout, QWidget
 
-from ..compose import ComposeError, load_attachments
-from ..contacts import Contact, contacts_from_text
+from ..compose import ComposeError, broken_fields, load_attachments
+from ..contacts import Contact, ContactList, contacts_from_text
 from ..library import Library
-from ..render import unknown_fields
+from ..render import blank_fields, unknown_fields
 from ..sender import Job
 from ..templates import Template, TemplateError
 from .dialogs import PreviewDialog, SendDialog
@@ -24,6 +24,9 @@ class ComposePage(QWidget):
         super().__init__()
         self.setObjectName("page")
         self.lib = lib
+        self._handed: dict[str, Contact] = {}  # people sent here from the history, with their names and fields
+        self._loaded = ("", "")  # the subject and body as they were loaded, to notice unsaved writing
+        self._template_id: str | None = None
 
         self.template_box = QComboBox()
         self.template_box.setMinimumWidth(240)
@@ -89,6 +92,7 @@ class ComposePage(QWidget):
         self.template_box.addItem(t("Blank message"), None)
         for template in self.lib.templates.all():
             self.template_box.addItem(template.name, template.id)
+        self.template_box.setCurrentIndex(max(self.template_box.findData(self._template_id), 0))
         self._recount()
 
     def recipients(self) -> list[Contact]:
@@ -96,7 +100,8 @@ class ComposePage(QWidget):
         seen: set[str] = set()
         lst = self.lib.contacts.get(self.list_box.currentData()) if self.list_box.currentData() else None
         typed = contacts_from_text(self.extra.text())
-        for person in (lst.contacts if lst else []) + typed.contacts:
+        written = [self._handed.get(p.email.casefold(), p) if not p.name else p for p in typed.contacts]
+        for person in (lst.contacts if lst else []) + written:
             if person.email.casefold() not in seen:
                 seen.add(person.email.casefold())
                 people.append(person)
@@ -104,14 +109,28 @@ class ComposePage(QWidget):
 
     def fields(self) -> list[str]:
         lst = self.lib.contacts.get(self.list_box.currentData()) if self.list_box.currentData() else None
-        return lst.columns() if lst else ["name", "first_name", "email"]
+        columns = lst.columns() if lst else ["name", "first_name", "email"]
+        typed = {p.email.casefold() for p in contacts_from_text(self.extra.text()).contacts} if self._handed else set()
+        handed = ContactList("", [p for key, p in self._handed.items() if key in typed])
+        return list(dict.fromkeys(columns + handed.columns()))
 
     def load(self, subject: str, body_html: str, attachments: list[str], people: list[Contact] | None = None) -> None:
-        self.editor.set_content(subject, body_html, attachments)
+        self._template_id = None
+        self.template_box.setCurrentIndex(0)
+        self._put(subject, body_html, attachments)
         if people is not None:
+            self._handed = {p.email.casefold(): p for p in people}
             self.list_box.setCurrentIndex(0)
             self.extra.setText(", ".join(p.email for p in people))
         self._check()
+
+    def _put(self, subject: str, body_html: str, attachments: list[str]) -> None:
+        self.editor.set_content(subject, body_html, attachments)
+        self._loaded = (self.editor.subject.text(), self.editor.body_html())
+
+    def _unsaved(self) -> bool:
+        now = (self.editor.subject.text(), self.editor.body_html())
+        return any(now) and now != self._loaded
 
     def use_template(self, template_id: str) -> None:
         self.refresh()
@@ -122,12 +141,15 @@ class ComposePage(QWidget):
 
     def _load_template(self, index: int) -> None:
         template = self.lib.templates.get(self.template_box.itemData(index)) if index > 0 else None
-        if template is None:
-            if index == 0 and (self.editor.subject.text() or self.editor.body_html()):
-                if ask(self, t("Blank message"), t("Clear the message you are writing?"), t("Clear")):
-                    self.editor.set_content("", "", [])
+        if self._unsaved() and not ask(self, t("Start from a template"), t("Clear the message you are writing?"),
+                                       t("Clear")):
+            self.template_box.setCurrentIndex(max(self.template_box.findData(self._template_id), 0))
             return
-        self.editor.set_content(template.subject, template.body_html, template.attachments)
+        self._template_id = template.id if template else None
+        if template is None:
+            self._put("", "", [])
+        else:
+            self._put(template.subject, template.body_html, template.attachments)
         self._check()
 
     def _save_as_template(self) -> None:
@@ -146,8 +168,9 @@ class ComposePage(QWidget):
         except TemplateError as exc:
             warn(self, t("Save as template"), t(str(exc)))
             return
+        self._template_id = saved.id
+        self._loaded = (saved.subject, saved.body_html)
         self.refresh()
-        self.template_box.setCurrentIndex(self.template_box.findData(saved.id))
 
     # ----- checks -----
     def _recount(self) -> None:
@@ -167,8 +190,13 @@ class ComposePage(QWidget):
         if missing:
             problems.append(t("These fields are not in the contact list: {list}. Remove them or give them a fallback, "
                               "like {{name|there}}.").format(list=", ".join("{" + m + "}" for m in missing)))
-        self.problem.setText("\n".join(problems))
-        self.problem.setVisible(bool(problems))
+        notes = []
+        broken = broken_fields(self.editor.subject.text(), self.editor.body_html())
+        if broken:
+            notes.append(t("These would be sent exactly as written, not filled in: {list}. Use Insert field to add "
+                           "them again.").format(list=", ".join(broken[:5])))
+        self.problem.setText("\n".join(problems + notes))
+        self.problem.setVisible(bool(problems + notes))
         ready = bool(self.recipients()) and not problems
         self.send_button.setEnabled(ready)
         self.preview_button.setEnabled(bool(self.recipients()))
@@ -228,15 +256,21 @@ class ComposePage(QWidget):
         if not ready:
             return
         account, password, files = ready
-        if not ask(self, t("Send"), t("Send a personal copy to {n} people from {email}?").format(
-                n=len(people), email=account.email), t("Send now")):
+        question = t("Send a personal copy to {n} people from {email}?").format(n=len(people), email=account.email)
+        texts = [self.editor.subject.text(), self.editor.body_html()]
+        blanks = [blank for person in people if (blank := blank_fields(texts, person.values()))]
+        if blanks:
+            question += "\n\n" + t("{n} of them have no value for {fields}, so it would be left blank. A fallback "
+                                   "like {{name|there}} fills the gap.").format(
+                n=len(blanks), fields=", ".join("{" + key + "}" for key in dict.fromkeys(k for b in blanks for k in b)))
+        if not ask(self, t("Send"), question, t("Send now")):
             return
         lst = self.lib.contacts.get(self.list_box.currentData()) if self.list_box.currentData() else None
         send_id = self.lib.history.start(
             subject=self.editor.subject.text(), body_html=self.editor.body_html(), attachments=self.editor.attachments(),
             list_name=lst.name if lst else t("Typed addresses"),
             template_name=self.template_box.currentText() if self.template_box.currentIndex() > 0 else "",
-            total=len(people))
+            total=len(people), people=people)
         job = Job(account, password, people, self.editor.subject.text(), self.editor.body_html(), files,
                   pause=self.lib.settings.pause_seconds)
         SendDialog(self, job, theme=self.lib.settings.theme,

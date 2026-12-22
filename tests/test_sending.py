@@ -179,3 +179,50 @@ def test_history_records_and_exports(tmp_path):
     history.delete(send_id)
     assert history.sends() == [] and history.deliveries(send_id) == []
     history.close()
+
+
+def test_one_odd_address_does_not_stop_the_rest():
+    class Picky:
+        def __init__(self):
+            self.sent = []
+
+        def send_message(self, msg):
+            if "müller" in msg["To"]:
+                raise smtplib.SMTPNotSupportedError("SMTPUTF8 not supported")
+            if "odd" in msg["To"]:
+                raise ValueError("odd header")
+            self.sent.append(msg["To"])
+
+        def quit(self):
+            pass
+
+    server = Picky()
+    people = [Contact("müller@example.com"), Contact("odd@example.com"), Contact("ali@example.com")]
+    results = send_all(Job(Account(email=USER), "p", people, "s", "b", pause=0), connector=lambda a, p: server)
+    assert [r.status for r in results] == [FAILED, FAILED, SENT] and server.sent == ["ali@example.com"]
+
+
+def test_saved_mails_and_archives_can_be_attached():
+    files = [Attachment("old.eml", b"Subject: x\r\n\r\nhi"), Attachment("a.tar.gz", b"\x1f\x8b")]
+    msg = build_message(from_name="", from_email=USER, to=Contact("a@example.com"), subject="s", body_html="<p>b</p>",
+                        attachments=files)
+    parts = list(msg.iter_attachments())
+    assert [p.get_content_type() for p in parts] == ["application/octet-stream"] * 2
+    assert parts[0].get_content() == files[0].data
+
+
+def test_a_send_that_was_cut_short_can_be_finished(tmp_path):
+    from maildesk.sender import Result
+
+    path = tmp_path / "history.db"
+    history = History(path)
+    send_id = history.start(subject="Hi", body_html="x", attachments=[], list_name="", template_name="", total=3,
+                            people=PEOPLE)
+    history.record(send_id, Result(PEOPLE[0], SENT))
+    history.close()  # the computer went off here
+
+    history = History(path)
+    assert history.not_delivered(send_id) == PEOPLE[1:]
+    summary = history.sends()[0]
+    assert (summary.sent, summary.failed, summary.skipped) == (1, 0, 2)
+    history.close()

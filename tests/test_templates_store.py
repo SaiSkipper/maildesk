@@ -45,3 +45,9 @@ def test_settings_are_clamped(tmp_path):
     save_settings(path, Settings(pause_seconds=-3, daily_limit=0, theme="neon", language="fr"))
     s = load_settings(path)
     assert (s.pause_seconds, s.daily_limit, s.theme, s.language) == (0.0, 1, "light", "en")
+
+
+def test_duplicate_a_long_name_twice(tmp_path):
+    store = TemplateStore(tmp_path / "templates.json")
+    first = store.save(Template("x" * 80))
+    assert len({store.duplicate(first.id).name, store.duplicate(first.id).name, first.name}) == 3

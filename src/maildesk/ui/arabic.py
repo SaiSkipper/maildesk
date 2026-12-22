@@ -12,6 +12,15 @@ ARABIC = {
     "Sending as\n{email}": "الإرسال من\n{email}",
 
     # compose
+    "These would be sent exactly as written, not filled in: {list}. Use Insert field to add them again.":
+        "ستُرسل هذه كما هي مكتوبة دون تعبئة: {list}. استعمل «إدراج حقل» لإضافتها من جديد.",
+    "{n} of them have no value for {fields}, so it would be left blank. A fallback like {{name|there}} fills the gap.":
+        "{n} منهم ليس لديهم قيمة في {fields}، فسيبقى مكانها فارغًا. القيمة البديلة مثل {{name|there}} تملأ الفراغ.",
+    "The file could not be saved. If it is open in Excel, close it and try again.":
+        "تعذّر حفظ الملف. إن كان مفتوحًا في Excel فأغلقه وحاول مرة أخرى.",
+    "The send ended before this one.": "انتهى الإرسال قبل الوصول إلى هذا الشخص.",
+    "The server does not accept addresses with these letters.": "لا يقبل الخادم عناوين بهذه الأحرف.",
+    "This CSV file could not be read.": "تعذّرت قراءة ملف CSV هذا.",
     "Each person gets their own copy, so nobody sees the other addresses.":
         "يصل لكل شخص نسخته الخاصة، فلا يرى أحد عناوين الآخرين.",
     "Start from a template": "ابدأ من قالب",

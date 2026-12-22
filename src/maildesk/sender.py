@@ -110,8 +110,12 @@ def send_all(job: Job, *, on_result: Callable[[int, Result], None] = lambda i, r
             if stop_reason:
                 finish(index, Result(contact, SKIPPED, stop_reason))
                 continue
-            message = build_message(from_name=job.account.from_name, from_email=job.account.email, to=contact,
-                                    subject=job.subject, body_html=job.body_html, attachments=job.attachments)
+            try:
+                message = build_message(from_name=job.account.from_name, from_email=job.account.email, to=contact,
+                                        subject=job.subject, body_html=job.body_html, attachments=job.attachments)
+            except (ValueError, LookupError) as exc:
+                finish(index, Result(contact, FAILED, _reason(exc)))
+                continue
             for attempt in (1, 2):
                 try:
                     server.send_message(message)
@@ -136,6 +140,12 @@ def send_all(job: Job, *, on_result: Callable[[int, Result], None] = lambda i, r
                 except smtplib.SMTPResponseException as exc:
                     if _is_quota(exc):
                         stop_reason = "Your account's sending limit was reached. Try the rest later."
+                    finish(index, Result(contact, FAILED, _reason(exc)))
+                    break
+                except smtplib.SMTPNotSupportedError:
+                    finish(index, Result(contact, FAILED, "The server does not accept addresses with these letters."))
+                    break
+                except (smtplib.SMTPException, OSError, ValueError) as exc:  # one odd address never stops the rest
                     finish(index, Result(contact, FAILED, _reason(exc)))
                     break
             if index < len(job.recipients) - 1 and not stop_reason and job.pause > 0:

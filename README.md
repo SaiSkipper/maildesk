@@ -23,7 +23,10 @@ each person's name and details into their own copy, and sends the copies at a sa
   are dropped and invalid ones are listed by row, so you know what to fix.
 - **Preview and test.** See exactly what each person will get, and send a test copy to yourself first.
 - **Safe pace.** A short wait between e-mails and a daily cap keep your account from being flagged as spam.
-- **History.** Who got each message and why any failed. Send again to only those who didn't get it, or export to Excel.
+- **History.** Who got each message and why any failed. Send again to only those who didn't get it
+  (their names and fields come along, even after the computer went off half-way), or export to Excel.
+- **Nothing odd goes out.** Before sending it says who has no value for a field, and which `{braces}` would be sent as
+  written. Dates and amounts from Excel read like in a letter, and `#N/A` never reaches a customer.
 - **Arabic and English**, right-to-left layout, light and dark themes.
 
 | Templates | Contacts |

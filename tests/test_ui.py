@@ -130,6 +130,71 @@ def test_send_through_the_interface(qtbot, lib, monkeypatch):
         controller.stop()
 
 
+def test_sending_again_keeps_names_and_fields(qtbot, lib):
+    w = window(qtbot, lib)
+    page = w.compose
+    page.load("Hi {first_name}", "<p>For {company}</p>", [], [Contact("a@example.com", "Ali Hassan", {"company": "Blue"})])
+    assert page.recipients()[0].fields == {"company": "Blue"} and page.recipients()[0].name == "Ali Hassan"
+    assert page.send_button.isEnabled() and not page.problem.isVisibleTo(page)
+    page.extra.setText("b@example.com")  # someone else was typed instead
+    assert page.recipients()[0].fields == {} and not page.send_button.isEnabled()
+
+
+def test_blank_values_and_broken_fields_are_pointed_out(qtbot, lib, monkeypatch):
+    lib.accounts.save(Account(email=USER, host="127.0.0.1", port=1, security="none"), password=PASSWORD)
+    lib.contacts.save(ContactList("Team", [Contact("a@example.com", "Ali"), Contact("b@example.com")]))
+    asked = []
+    monkeypatch.setattr("maildesk.ui.compose_page.ask", lambda *a: bool(asked.append(a[2])))
+    page = window(qtbot, lib).compose
+    page.refresh()
+    page.list_box.setCurrentIndex(1)
+    page.editor.subject.setText("Hi")
+    page.editor.body.setPlainText("Dear {name}, {first-name}")
+    assert "{first-name}" in page.problem.text() and page.send_button.isEnabled()
+    page.send_button.click()
+    assert "1 of them have no value for {name}" in asked[0] and "{name|there}" in asked[0]
+    assert lib.history.sends() == []
+
+
+def test_choosing_a_template_asks_before_clearing_what_was_written(qtbot, lib, monkeypatch):
+    first = lib.templates.save(Template("One", "S1", "<p>one</p>"))
+    lib.templates.save(Template("Two", "S2", "<p>two</p>"))
+    answers = [False, True]
+    monkeypatch.setattr("maildesk.ui.compose_page.ask", lambda *a: answers.pop(0))
+    page = window(qtbot, lib).compose
+    page.use_template(first.id)
+    page._load_template(2)  # nothing written yet: no question
+    assert page.editor.subject.text() == "S2" and len(answers) == 2
+    page.editor.subject.setText("my own words")
+    page._load_template(1)
+    assert page.editor.subject.text() == "my own words" and page.template_box.currentText() == "Two"
+    page._load_template(1)
+    assert page.editor.subject.text() == "S1" and page.template_box.findData(first.id) == 1
+
+
+def test_remove_spares_the_people_a_search_hides(qtbot, lib, monkeypatch):
+    saved = lib.contacts.save(ContactList("Team", [Contact("ali@example.com"), Contact("sara@example.com")]))
+    monkeypatch.setattr("maildesk.ui.contacts_page.ask", lambda *a: True)
+    contacts = window(qtbot, lib).contacts
+    contacts.refresh(saved.id)
+    contacts.search.setText("ali")
+    contacts.table.selectAll()
+    contacts._remove()
+    assert [c.email for c in lib.contacts.get(saved.id).contacts] == ["sara@example.com"]
+
+
+def test_export_to_a_file_that_is_open_in_excel(qtbot, lib, monkeypatch, tmp_path):
+    lib.history.start(subject="Hi", body_html="x", attachments=[], list_name="", template_name="", total=1,
+                      people=[Contact("a@example.com")])
+    told = []
+    monkeypatch.setattr("maildesk.ui.history_page.warn", lambda *a: told.append(a[2]))
+    # a folder stands where the file should go: writing fails as it does for a locked file
+    monkeypatch.setattr("maildesk.ui.history_page.QFileDialog.getSaveFileName", lambda *a: (str(tmp_path), ""))
+    page = window(qtbot, lib).history
+    page._export(None)
+    assert "could not be saved" in told[0]
+
+
 def test_names_from_files_are_never_shown_as_html(qtbot, lib):
     from PySide6.QtCore import Qt
 

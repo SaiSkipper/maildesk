@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import html
 import mimetypes
 import re
+from collections import Counter
 from dataclasses import dataclass
 from email import policy
 from email.message import EmailMessage
@@ -12,9 +14,12 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 from .contacts import Contact
-from .render import fill, fill_subject
+from .render import FIELD, fill, fill_subject
 
 MAX_ATTACHMENTS_BYTES = 20 * 1024 * 1024  # Gmail's 25 MB limit counts the encoded size
+
+
+_BRACES = re.compile(r"\{[^{}\n]*\w[^{}\n]*\}")
 
 
 class ComposeError(ValueError):
@@ -87,6 +92,15 @@ def html_to_text(body_html: str) -> str:
     return text.strip() + "\n"
 
 
+def broken_fields(subject: str, body_html: str) -> list[str]:
+    """Things in braces that would be sent as they are written: {first-name}, or {na**me**} with bold half-way."""
+    whole = Counter(match.group(0) for match in FIELD.finditer(html.unescape(body_html or "")))
+    seen = Counter(_BRACES.findall(html_to_text(body_html)))
+    found = [part for part, times in seen.items() if times > whole[part]]
+    found += [part for part in _BRACES.findall(subject or "") if not FIELD.fullmatch(part)]
+    return list(dict.fromkeys(found))
+
+
 def _one_line(text: str) -> str:
     return " ".join((text or "").split())
 
@@ -105,7 +119,9 @@ def build_message(*, from_name: str, from_email: str, to: Contact, subject: str,
     msg.set_content(html_to_text(filled))
     msg.add_alternative(filled, subtype="html")
     for item in attachments:
-        kind, _ = mimetypes.guess_type(item.name)
+        kind, packed = mimetypes.guess_type(item.name)
         maintype, _, subtype = (kind or "application/octet-stream").partition("/")
+        if packed or maintype in ("message", "multipart"):  # .tar.gz and saved e-mails go as plain files
+            maintype, subtype = "application", "octet-stream"
         msg.add_attachment(item.data, maintype=maintype, subtype=subtype, filename=item.name)
     return msg

@@ -9,12 +9,16 @@ from __future__ import annotations
 
 import html
 import re
+import unicodedata
 
+MAX_FIELD = 41
 FIELD = re.compile(r"\{\s*(\w[\w ]{0,40}?)\s*(?:\|([^{}<>\n]{0,80}))?\}")
 
 
 def field_key(name: str) -> str:
-    return re.sub(r"\s+", "_", name.strip()).casefold()
+    """The name a field is written with: "Amount (JOD)" is {amount_jod}. Only letters, digits and _ remain."""
+    name = "".join(ch for ch in unicodedata.normalize("NFC", name) if unicodedata.category(ch) != "Mn" and ch != "ـ")
+    return re.sub(r"[\W_]+", "_", name).strip("_")[:MAX_FIELD].casefold()
 
 
 def fields_in(*texts: str) -> dict[str, bool]:
@@ -48,6 +52,8 @@ def fill(text: str, values: dict[str, str], *, as_html: bool) -> str:
         value = values.get(field_key(match.group(1)), "").strip()
         if not value and match.group(2) is not None:
             value = match.group(2).strip()
+            if as_html:
+                value = html.unescape(value)  # the fallback is already HTML text: "Tom &amp; Jerry"
         return html.escape(value, quote=True) if as_html else value
 
     return FIELD.sub(swap, text or "")

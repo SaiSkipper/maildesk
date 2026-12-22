@@ -186,7 +186,7 @@ class SendDialog(QDialog):
             left=self.total - sum(self.counts.values())))
 
     def _failed(self, message: str) -> None:
-        self.error.setText(message)
+        self.error.setText(_error(message))
         self.error.show()
 
     def _stop(self) -> None:
