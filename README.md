@@ -45,10 +45,11 @@ You need Python 3.10 or newer on Windows, macOS or Linux.
 git clone https://github.com/SaiSkipper/maildesk.git
 cd maildesk
 python -m venv .venv
-.venv\Scripts\activate
-pip install -e .
-maildesk
+.venv\Scripts\python -m pip install -e .
+.venv\Scripts\python -m maildesk
 ```
+
+On macOS and Linux, write `.venv/bin/python` instead of `.venv\Scripts\python`.
 
 ## Connect your account
 
@@ -81,8 +82,8 @@ Your data is kept in `%APPDATA%\MailDesk` (templates, contact lists, settings an
 ## Tests
 
 ```powershell
-pip install -e ".[dev]"
-pytest
+.venv\Scripts\python -m pip install -e ".[dev]"
+.venv\Scripts\python -m pytest
 ```
 
 The tests send real e-mails to a mail server that runs inside the test on your own computer
