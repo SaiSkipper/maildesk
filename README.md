@@ -37,9 +37,17 @@ each person's name and details into their own copy, and sends the copies at a sa
 |---|---|
 | ![History](docs/screenshots/history.png) | ![Arabic, dark](docs/screenshots/compose-arabic-dark.png) |
 
+## Download for Windows
+
+**[Download MailDesk-windows.zip](https://github.com/SaiSkipper/maildesk/releases/latest/download/MailDesk-windows.zip)**,
+extract it and start `MailDesk.exe`. Python is not needed.
+
+The program is built from this code by [GitHub Actions](.github/workflows/release.yml), but it is not signed with a
+paid certificate. Windows may warn about it, and Smart App Control refuses to start it. If so, use Python as below.
+
 ## Run it
 
-You need Python 3.10 or newer on Windows, macOS or Linux.
+With Python 3.10 or newer, on Windows, macOS or Linux:
 
 ```powershell
 git clone https://github.com/SaiSkipper/maildesk.git
