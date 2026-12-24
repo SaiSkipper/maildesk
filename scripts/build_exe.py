@@ -12,9 +12,10 @@ PyInstaller.__main__.run([
     "--name", "MailDesk",
     "--windowed",
     "--noconfirm",
+    "--icon", str(ROOT / "scripts" / "icon.ico"),
+    "--recursive-copy-metadata", "maildesk",  # with the licences of the libraries inside
     "--paths", str(ROOT / "src"),
     "--collect-submodules", "keyring.backends",
-    "--copy-metadata", "keyring",
     "--exclude-module", "tkinter",
     "--distpath", str(ROOT / "dist"),
     "--workpath", str(ROOT / "build" / "pyinstaller"),

@@ -30,7 +30,6 @@ def check(folder: Path) -> None:
     library.close()
 
 
-
 def main() -> int:
     if sys.argv[1:2] != ["--check"]:
         from maildesk.app import main as start

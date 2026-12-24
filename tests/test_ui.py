@@ -203,3 +203,24 @@ def test_names_from_files_are_never_shown_as_html(qtbot, lib):
     w.contacts.refresh()
     assert w.contacts.title.textFormat() == Qt.TextFormat.PlainText
     assert w.contacts.title.text().startswith("<img")
+
+
+def test_an_unexpected_error_is_shown_once(monkeypatch):
+    import sys
+
+    from PySide6.QtWidgets import QApplication, QMessageBox
+
+    from maildesk.app import _show_errors
+
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(sys, "excepthook", sys.excepthook)  # put back afterwards
+    _show_errors(app)
+    shown = []
+
+    def critical(parent, title, text):
+        shown.append(text)
+        sys.excepthook(ValueError, ValueError("odd file"), None)  # it repeats while the message is open
+
+    monkeypatch.setattr(QMessageBox, "critical", critical)
+    sys.excepthook(ValueError, ValueError("odd file"), None)
+    assert len(shown) == 1 and "ValueError: odd file" in shown[0]
